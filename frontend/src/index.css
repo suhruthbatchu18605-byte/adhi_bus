@@ -1,0 +1,51 @@
+:root {
+  --primary-navy: #102b46;
+  --primary-navy-dark: #0b1f33;
+  --primary-navy-light: #183e63;
+  --accent-orange: #ffad25;
+  --accent-orange-hover: #e59918;
+  --accent-teal: #087e9c;
+  --accent-teal-dark: #06627a;
+  --text-dark: #1f2937;
+  --text-muted: #64748b;
+  --bg-page: #f5f7fb;
+  --bg-card: #ffffff;
+  --border-light: #e2e8f0;
+  --success: #10b981;
+  --danger: #ef4444;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.12);
+  --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: var(--font-family);
+  background: var(--bg-page);
+  color: var(--text-dark);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+}
