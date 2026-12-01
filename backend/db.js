@@ -10,7 +10,15 @@ const pool = new Pool({
     port: Number(process.env.DB_PORT || 5432),
     ssl: (process.env.DB_HOST && !process.env.DB_HOST.includes("localhost") && !process.env.DB_HOST.includes("127.0.0.1"))
         ? { rejectUnauthorized: false }
-        : false
+        : false,
+    max: 20,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
+});
+
+// Idle client error handler to prevent unhandled background disconnect crashes
+pool.on("error", (err) => {
+    console.error("PostgreSQL Pool Background Event:", err.message);
 });
 
 pool.connect()

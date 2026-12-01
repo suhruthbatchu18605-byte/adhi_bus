@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { busApi } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import BusCard from "../components/BusCard";
@@ -145,13 +145,17 @@ function Home() {
   const [destination, setDestination] = useState("Bangalore");
   const [travelDate, setTravelDate] = useState(() => {
     const saved = localStorage.getItem("abhi_bus_travel_date");
-    return saved && saved >= todayStr ? saved : todayStr;
+    return saved && /^\d{4}-\d{2}-\d{2}$/.test(saved) && saved >= todayStr ? saved : todayStr;
   });
   const [activeCategory, setActiveCategory] = useState("buses");
   const [buses, setBuses] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState("");
+
+  // Refs to prevent race conditions and overlapping search requests
+  const activeSearchAbortRef = useRef(null);
+  const searchSequenceRef = useRef(0);
 
   // Route-based Boarding and Dropping Points initialized immediately with local catalog
   const [routePoints, setRoutePoints] = useState({
@@ -296,25 +300,41 @@ function Home() {
 
     if (cleanSrc.toLowerCase() === cleanDest.toLowerCase()) {
       setError("Source and destination cannot be the same city.");
+      setBuses([]);
       return;
     }
+
+    // Cancel any prior in-flight search request to prevent race conditions
+    if (activeSearchAbortRef.current) {
+      try {
+        activeSearchAbortRef.current.abort();
+      } catch {
+        // Ignore abort
+      }
+    }
+    const abortController = new AbortController();
+    activeSearchAbortRef.current = abortController;
+
+    const currentSeq = ++searchSequenceRef.current;
 
     setError("");
     setLoading(true);
     setSearched(true);
 
-    // Reset filters when route changes
-    setSelectedBoardingFilter("All");
-    setSelectedDroppingFilter("All");
-    setSelectedOperators([]);
-
     // Update boarding and dropping points based on selected route
     fetchPointsForRoute(cleanSrc, cleanDest);
 
     try {
-      const data = await busApi.search(cleanSrc, cleanDest, cleanDate);
+      const data = await busApi.search(cleanSrc, cleanDest, cleanDate, abortController.signal);
+
+      // Verify this is still the latest active search
+      if (searchSequenceRef.current !== currentSeq) {
+        return;
+      }
+
       const results = Array.isArray(data) ? data : data?.buses || [];
       setBuses(results);
+      setError("");
 
       // Scroll smoothly to results
       setTimeout(() => {
@@ -324,11 +344,17 @@ function Home() {
         }
       }, 100);
     } catch (err) {
+      // If superseded by a newer search or cleanly aborted, ignore
+      if (err.name === "AbortError" || searchSequenceRef.current !== currentSeq) {
+        return;
+      }
       console.error("Search error:", err);
       setError("Unable to search buses. Please check your backend connection.");
       setBuses([]);
     } finally {
-      setLoading(false);
+      if (searchSequenceRef.current === currentSeq) {
+        setLoading(false);
+      }
     }
   };
 
@@ -337,6 +363,7 @@ function Home() {
     if (source && destination) {
       setSelectedBoardingFilter("All");
       setSelectedDroppingFilter("All");
+      setSelectedOperators([]);
       searchBuses(source, destination, travelDate);
     }
   }, [source, destination, travelDate]);
@@ -361,16 +388,24 @@ function Home() {
   const handleSwapCities = () => {
     const newSrc = destination;
     const newDest = source;
+    setSelectedBoardingFilter("All");
+    setSelectedDroppingFilter("All");
+    setSelectedOperators([]);
     setSource(newSrc);
     setDestination(newDest);
-    searchBuses(newSrc, newDest, travelDate);
   };
 
   // Popular Routes Click Handler
   const handlePopularRoute = (src, dest) => {
+    setSelectedBoardingFilter("All");
+    setSelectedDroppingFilter("All");
+    setSelectedOperators([]);
+    if (source === src && destination === dest) {
+      searchBuses(src, dest, travelDate);
+      return;
+    }
     setSource(src);
     setDestination(dest);
-    searchBuses(src, dest, travelDate);
   };
 
   // Operators List: Derived strictly from buses available on this route

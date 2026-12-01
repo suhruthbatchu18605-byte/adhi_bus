@@ -88,60 +88,82 @@ app.get("/api/buses/search", async (req, res) => {
             });
         }
 
-        // Clean and normalize city names (support Bangalore and Bengaluru interchangeably)
-        const cleanSrc = source.trim();
-        const cleanDest = destination.trim();
+        // Clean and normalize city names (support aliases and case variations)
         const normalizeCity = (c) => {
-            const low = c.toLowerCase();
-            if (low === "bengaluru") return "Bangalore";
-            return c;
+            if (!c) return "";
+            const low = c.trim().toLowerCase();
+            if (low === "bengaluru" || low === "bangalore") return "Bangalore";
+            if (low === "chennai" || low === "madras") return "Chennai";
+            if (low === "hyderabad" || low === "secunderabad") return "Hyderabad";
+            if (low === "vijayawada" || low === "bezawada") return "Vijayawada";
+            if (low === "coimbatore" || low === "kovai") return "Coimbatore";
+            return c.trim();
         };
-        const searchSrc = normalizeCity(cleanSrc);
-        const searchDest = normalizeCity(cleanDest);
 
+        const searchSrc = normalizeCity(source);
+        const searchDest = normalizeCity(destination);
+
+        // Calculate Indian Standard Time (Asia/Kolkata) default date
+        const getIndiaTodayDate = () => {
+            try {
+                return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+            } catch {
+                return new Date().toISOString().split("T")[0];
+            }
+        };
+
+        const journeyDate = (date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()))
+            ? date.trim()
+            : getIndiaTodayDate();
+
+        // Prevent client-side or proxy caching of dynamic bus searches
+        res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+        res.set("Pragma", "no-cache");
+        res.set("Expires", "0");
+
+        // Single optimized SQL query returning route details, bus info, and real-time booked seats
         const result = await pool.query(
-            `SELECT routes.*, buses.bus_name, buses.bus_type,
-                    buses.bus_number, buses.total_seats
+            `SELECT 
+                routes.route_id,
+                routes.source,
+                routes.destination,
+                routes.departure_time,
+                routes.arrival_time,
+                routes.fare,
+                routes.bus_id,
+                buses.bus_name,
+                buses.bus_type,
+                buses.bus_number,
+                buses.total_seats,
+                COALESCE(booked.booked_count, 0)::int AS booked_seats
              FROM routes
              JOIN buses ON routes.bus_id = buses.bus_id
-             WHERE LOWER(routes.source) = LOWER($1)
-             AND LOWER(routes.destination) = LOWER($2)
+             LEFT JOIN (
+                 SELECT bs.route_id, COUNT(DISTINCT bs.seat_number) AS booked_count
+                 FROM booking_seats bs
+                 JOIN bookings b ON bs.booking_id = b.booking_id
+                 WHERE b.status = 'Confirmed'
+                   AND (b.journey_date = $3::date OR b.journey_date IS NULL)
+                 GROUP BY bs.route_id
+             ) booked ON routes.route_id = booked.route_id
+             WHERE LOWER(TRIM(routes.source)) = LOWER(TRIM($1))
+               AND LOWER(TRIM(routes.destination)) = LOWER(TRIM($2))
              ORDER BY routes.departure_time ASC`,
-            [searchSrc, searchDest]
+            [searchSrc, searchDest, journeyDate]
         );
 
-        const journeyDate = date ? date.trim() : new Date().toISOString().split("T")[0];
+        const enrichedBuses = result.rows.map((bus) => {
+            const totalSeats = Number(bus.total_seats) || 40;
+            const bookedCount = Number(bus.booked_seats) || 0;
+            const availableSeats = Math.max(0, totalSeats - bookedCount);
 
-        // Enrich with real-time available seat count for this journey date
-        const enrichedBuses = await Promise.all(
-            result.rows.map(async (bus) => {
-                let bookedCount = 0;
-                try {
-                    const bookedRes = await pool.query(
-                        `SELECT COUNT(DISTINCT bs.seat_number) as booked_seats
-                         FROM booking_seats bs
-                         JOIN bookings b ON bs.booking_id = b.booking_id
-                         WHERE bs.route_id = $1
-                         AND b.status = 'Confirmed'
-                         AND (b.journey_date = $2 OR b.journey_date IS NULL)`,
-                        [bus.route_id, journeyDate]
-                    );
-                    bookedCount = Number(bookedRes.rows[0]?.booked_seats || 0);
-                } catch {
-                    bookedCount = 0;
-                }
-
-                const totalSeats = Number(bus.total_seats) || 40;
-                const availableSeats = Math.max(0, totalSeats - bookedCount);
-
-                return {
-                    ...bus,
-                    fare: Number(bus.fare),
-                    available_seats: availableSeats,
-                    journey_date: journeyDate
-                };
-            })
-        );
+            return {
+                ...bus,
+                fare: Number(bus.fare),
+                available_seats: availableSeats,
+                journey_date: journeyDate
+            };
+        });
 
         res.status(200).json(enrichedBuses);
     } catch (error) {
@@ -1399,6 +1421,22 @@ app.get("/routes/:id/seats", async (req, res) => {
         });
     }
 });
+
+process.on("uncaughtException", (err) => {
+    console.error("UNCAUGHT EXCEPTION:", err);
+});
+process.on("unhandledRejection", (reason, promise) => {
+    console.error("UNHANDLED REJECTION at:", promise, "reason:", reason);
+});
+process.on("beforeExit", (code) => {
+    console.log("Process beforeExit event with code:", code);
+});
+process.on("exit", (code) => {
+    console.log("Process exit event with code:", code);
+});
+
+// Keep process active and prevent event loop premature exit
+setInterval(() => {}, 1000 * 60 * 60);
 
 app.listen(PORT, "0.0.0.0", () => {
     console.log(`ABHI BUS server running on port ${PORT}`);

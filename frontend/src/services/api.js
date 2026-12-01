@@ -22,6 +22,7 @@ async function request(endpoint, options = {}) {
   };
 
   const config = {
+    cache: "no-store",
     ...options,
     headers,
   };
@@ -49,6 +50,9 @@ async function request(endpoint, options = {}) {
 
     return data;
   } catch (error) {
+    if (error.name === "AbortError") {
+      throw error;
+    }
     console.error(`API Error [${endpoint}]:`, error.message);
     throw error;
   }
@@ -91,13 +95,14 @@ export const authApi = {
 
 // Bus and Route APIs
 export const busApi = {
-  search: (source, destination, date) =>
+  search: (source, destination, date, signal) =>
     request(
       `/api/buses/search?source=${encodeURIComponent(
         source
       )}&destination=${encodeURIComponent(destination)}${
         date ? `&date=${encodeURIComponent(date)}` : ""
-      }`
+      }`,
+      signal ? { signal } : {}
     ),
 
   getAllBuses: () => request("/buses"),
