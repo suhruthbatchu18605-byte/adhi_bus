@@ -1,11 +1,7 @@
 // API service helper for ABHI BUS backend communication
-const getApiBaseUrl = () => {
-  if (typeof window !== "undefined" && window.location && window.location.hostname) {
-    const host = window.location.hostname;
-    return `http://${host}:5000`;
-  }
-  return "http://localhost:5000";
-};
+function getApiBaseUrl() {
+    return "https://adhi-bus.onrender.com";
+}
 const API_BASE_URL = getApiBaseUrl();
 
 /**
